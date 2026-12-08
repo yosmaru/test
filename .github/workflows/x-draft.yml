@@ -1,0 +1,47 @@
+# 毎週月曜の朝に、1週間分のX投稿の下書きをAIで作り、Pull Request を作成する。
+# → 人がPRで内容を確認・修正してマージ = 投稿の承認
+name: X 下書き生成（週次）
+
+on:
+  schedule:
+    - cron: "17 21 * * 0" # 毎週月曜 06:17 JST（UTC 日曜 21:17）
+  workflow_dispatch:
+    inputs:
+      count:
+        description: "作成する下書きの件数"
+        default: "7"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/x-draft.mjs ${{ github.event.inputs.count || '7' }}
+        env:
+          AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+      - uses: peter-evans/create-pull-request@v7
+        with:
+          branch: x-drafts/${{ github.run_id }}
+          commit-message: "X投稿の下書きを追加"
+          title: "【要確認】今週のX投稿の下書き"
+          body: |
+            AIが作成した今週のX投稿の下書きです。**マージすると、毎朝1件ずつ自動投稿されます。**
+
+            ### 確認チェックリスト
+            - [ ] 制度名・窓口名は実在するか（不確かなものは削除）
+            - [ ] 金額・締切など、年度で変わる数値が書かれていないか
+            - [ ] 煽り・断定的な表現になっていないか
+            - [ ] 280（日本語140字）以内か（`⚠` 付きのファイルは修正）
+
+            不要な投稿はファイルごと削除してからマージしてください。
+          add-paths: content/x-queue/*.md
